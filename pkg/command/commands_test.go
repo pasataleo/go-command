@@ -1285,3 +1285,89 @@ func TestFlagDocs_defaultAndRequirement(t *testing.T) {
 	page := testingx.CallAs[[]byte](t, os.ReadFile, filepath.Join(dir, "app-greet.1")).NoError().Capture()
 	testingx.Capture(t, string(page)).Contains("Which one (required)")
 }
+
+func TestBoolFlagLeavesNextArgumentPositional(t *testing.T) {
+	type Config struct {
+		Debug bool `flag:"debug"`
+	}
+
+	cfg := new(Config)
+	var gotArgs []string
+	cmds := Build("app", map[string]interface{}{
+		"build": &Command{
+			Config: cfg,
+			Command: func(args []string) error {
+				gotArgs = args
+				return nil
+			},
+		},
+	})
+
+	testingx.Call(t, cmds.Execute, []string{"build", "--debug", "./proj"}).NoError()
+	testingx.Capture(t, cfg).Equal(&Config{Debug: true})
+	testingx.Capture(t, gotArgs).Equal([]string{"./proj"})
+}
+
+func TestNegatedBoolFlagLeavesNextArgumentPositional(t *testing.T) {
+	type Config struct {
+		Optimize bool `flag:"optimize" default:"true"`
+	}
+
+	cfg := new(Config)
+	var gotArgs []string
+	cmds := Build("app", map[string]interface{}{
+		"build": &Command{
+			Config: cfg,
+			Command: func(args []string) error {
+				gotArgs = args
+				return nil
+			},
+		},
+	})
+
+	testingx.Call(t, cmds.Execute, []string{"build", "--no-optimize", "./proj"}).NoError()
+	testingx.Capture(t, cfg).Equal(&Config{Optimize: false})
+	testingx.Capture(t, gotArgs).Equal([]string{"./proj"})
+}
+
+func TestDocumentedBoolFlagLeavesNextArgumentPositional(t *testing.T) {
+	var received map[string][]string
+	var gotArgs []string
+	cmds := Build("app", map[string]interface{}{
+		"greet": &Command{
+			FlagDocs: []FlagDoc{{Flag: flags.Flag{Name: "loud", Type: reflect.TypeFor[bool]()}}},
+			UnclaimedFlags: func(flags map[string][]string) ([]string, error) {
+				received = flags
+				return nil, nil
+			},
+			Command: func(args []string) error {
+				gotArgs = args
+				return nil
+			},
+		},
+	})
+
+	testingx.Call(t, cmds.Execute, []string{"greet", "--loud", "world"}).NoError()
+	testingx.Capture(t, received).Equal(map[string][]string{"loud": {""}})
+	testingx.Capture(t, gotArgs).Equal([]string{"world"})
+}
+
+func TestFlagsBeforeSubcommandAreNotItsFlags(t *testing.T) {
+	type Config struct {
+		Debug bool `flag:"debug"`
+	}
+
+	var ran bool
+	cmds := Build("app", map[string]interface{}{
+		"build": &Command{
+			Config: new(Config),
+			Command: func(args []string) error {
+				ran = true
+				return nil
+			},
+		},
+	})
+
+	testingx.Call(t, cmds.Execute, []string{"--debug", "build"}).ErrorCode(UnknownFlag)
+	testingx.Capture(t, ran).False()
+}

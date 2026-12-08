@@ -123,7 +123,7 @@ command.Build("app", map[string]interface{}{
 
 Config structs are populated automatically from multiple sources, in priority order:
 
-1. **Flags** (`flag` tag) — `--name value` or `--name=value`
+1. **Flags** (`flag` tag) — `--name value` or `--name=value`, after the subcommand's name; a bool flag takes a value only as `--name=value`
 2. **Environment variables** (`env` tag)
 3. **Dependency injection** (`inject` tag)
 4. **Defaults** (`default` tag)

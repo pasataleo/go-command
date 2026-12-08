@@ -2,6 +2,7 @@ package command
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"time"
 
@@ -99,32 +100,8 @@ func (commands *Commands) Execute(args []string) error {
 		}
 	}
 
-	var values map[string][]string
-	args, values = flags.Parse(args)
-	flagsSource := flags.NewSource(values)
-
-	command := commands.Root
-	current := commands.Command
-	for len(args) > 0 {
-		current = args[0]
-		if current == "--" {
-			// the '--' indicates to stop processing the command tree, and pass the remaining values to the command.
-			args = args[1:]
-			break
-		}
-		next, ok := command.Children[current]
-		if !ok {
-			// then we have no subcommand by this name, so we'll stop and pass the remaining values on.
-			break
-		}
-
-		args = args[1:]
-		command = next
-	}
-
-	cfg := config.New(commands.defaultSources(flagsSource)...)
-
-	found := findAll(cfg, command.Config)
+	command, current, args := commands.Root.navigate(commands.Command, args)
+	found := findAll(commands.docConfig(), command.Config)
 
 	if isComplete {
 		for _, c := range commands.complete(command, completionCurrent, found) {
@@ -136,6 +113,15 @@ func (commands *Commands) Execute(args []string) error {
 	// Only the config's flags count as claimed: a command's documented flags
 	// are the ones it takes through UnclaimedFlags, so they stay unclaimed.
 	knownFlags := config.FilterBySource[flags.Flag](found, "flags")
+
+	var values map[string][]string
+	args, values = flags.Parse(args, withDocumented(knownFlags, command.FlagDocs))
+	if len(args) > 0 && args[0] == "--" {
+		args = args[1:]
+	}
+	flagsSource := flags.NewSource(values)
+	cfg := config.New(commands.defaultSources(flagsSource)...)
+
 	unclaimedFlags := flagsSource.Validate(knownFlags)
 	unclaimed := make(map[string][]string)
 	if len(unclaimedFlags) > 0 {
@@ -310,4 +296,26 @@ func parseCommands(name string, next interface{}) *Command {
 		return command
 	}
 	return parseCommand(name, next)
+}
+
+func (command *Command) navigate(name string, args []string) (*Command, string, []string) {
+	current := name
+	for len(args) > 0 {
+		current = args[0]
+		next, ok := command.Children[current]
+		if !ok {
+			break
+		}
+		args = args[1:]
+		command = next
+	}
+	return command, current, args
+}
+
+func withDocumented(known map[string]flags.Flag, documented []FlagDoc) map[string]flags.Flag {
+	all := maps.Clone(known)
+	for _, doc := range documented {
+		all[doc.Name] = doc.Flag
+	}
+	return all
 }

@@ -17,6 +17,7 @@
 - A flag belonging to a registered inject module is no longer rejected as unknown.
 - Help's usage line includes the program name and every parent command, even without a `""` entry.
 - `FormatErrors` returns every error it does not print, whatever its code.
+- A boolean flag no longer takes the argument after it as its value, so `app build --debug ./proj` keeps `./proj`.
 
 <!--
 ## SECURITY
@@ -31,6 +32,7 @@ Functionality that will be removed in a future release.
 ## BREAKING CHANGES
 
 - `Commands.Execute` takes only the arguments; the injector moves to the `Injector` build option.
+- Subcommand names come before flags: a flag before a subcommand's name isn't one of its flags.
 
 ## UPGRADE NOTES
 
