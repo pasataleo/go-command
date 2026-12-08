@@ -119,6 +119,14 @@ command.Build("app", map[string]interface{}{
 })
 ```
 
+Implement `WithArgs` to document a command's positional arguments. Help's usage line and the man page synopsis show them after the command's path, as `app copy <src> <dst>`:
+
+```go
+func (c *copyCommand) Args() string { return "<src> <dst>" }
+```
+
+A `Command` struct sets the same through its `Args` field.
+
 ## Config
 
 Config structs are populated automatically from multiple sources, in priority order:

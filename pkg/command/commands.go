@@ -70,6 +70,7 @@ type Commands struct {
 
 func Build(command string, commands interface{}, opts ...OptionsFn) *Commands {
 	root := parseCommands(command, commands)
+	root.linkChildren()
 	cmd := &Commands{
 		Command: command,
 		Root:    root,
@@ -280,9 +281,6 @@ func parseCommands(name string, next interface{}) *Command {
 		}
 		if command == nil {
 			command = &Command{Name: name}
-		}
-		for _, child := range children {
-			child.Parent = command
 		}
 
 		if command.Children == nil {

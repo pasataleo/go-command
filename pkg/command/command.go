@@ -25,6 +25,10 @@ type WithChildren interface {
 	Children() map[string]interface{}
 }
 
+type WithArgs interface {
+	Args() string
+}
+
 // WithUnclaimedFlags is implemented by a command that accepts flags beyond its
 // config. Flags no config field claims are not rejected; they are handed to
 // UnclaimedFlags, by name with every value given, once the config is assigned
@@ -59,6 +63,7 @@ type FlagDoc struct {
 type Command struct {
 	Name        string
 	Description string
+	Args        string
 	Hidden      bool
 
 	Config interface{}
@@ -121,10 +126,10 @@ func parseCommand(name string, cmd interface{}) *Command {
 	}
 
 	if command, ok := cmd.(*Command); ok {
-		return command.check()
+		return command.named(name).check()
 	}
 	if command, ok := cmd.(Command); ok {
-		return command.check()
+		return command.named(name).check()
 	}
 
 	if description, ok := cmd.(string); ok {
@@ -152,6 +157,9 @@ func parseCommand(name string, cmd interface{}) *Command {
 	if description, ok := cmd.(Describable); ok {
 		command.Description = description.Description()
 	}
+	if withArgs, ok := cmd.(WithArgs); ok {
+		command.Args = withArgs.Args()
+	}
 	if hidden, ok := cmd.(Hidden); ok {
 		command.Hidden = hidden.Hidden()
 	}
@@ -171,4 +179,18 @@ func parseCommand(name string, cmd interface{}) *Command {
 	}
 
 	return command.check()
+}
+
+func (command *Command) linkChildren() {
+	for _, child := range command.Children {
+		child.Parent = command
+		child.linkChildren()
+	}
+}
+
+func (command *Command) named(name string) *Command {
+	if command.Name == "" {
+		command.Name = name
+	}
+	return command
 }

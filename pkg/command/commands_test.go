@@ -551,7 +551,10 @@ Flags:
 // of the commands under it.
 func TestHelpUsageLine(t *testing.T) {
 	tree := map[string]interface{}{
-		"run": "Run something",
+		"run":   "Run something",
+		"store": &dbCommands{},
+		"copy":  &copyCommand{},
+		"open":  &Command{Args: "<file>", Command: func([]string) error { return nil }},
 		"db": map[string]interface{}{
 			"migrate": "Migrate the database",
 		},
@@ -565,6 +568,9 @@ func TestHelpUsageLine(t *testing.T) {
 		"subcommand": {[]string{"run", "--help"}, "  app run"},
 		"group":      {[]string{"db", "--help"}, "  app db [command]"},
 		"nested":     {[]string{"db", "migrate", "--help"}, "  app db migrate"},
+		"children":   {[]string{"store", "migrate", "--help"}, "  app store migrate"},
+		"args":       {[]string{"copy", "--help"}, "  app copy <src> <dst>"},
+		"args field": {[]string{"open", "--help"}, "  app open <file>"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1370,4 +1376,24 @@ func TestFlagsBeforeSubcommandAreNotItsFlags(t *testing.T) {
 
 	testingx.Call(t, cmds.Execute, []string{"--debug", "build"}).ErrorCode(UnknownFlag)
 	testingx.Capture(t, ran).False()
+}
+
+type copyCommand struct{}
+
+func (c *copyCommand) Args() string { return "<src> <dst>" }
+
+func (c *copyCommand) Execute([]string) error { return nil }
+
+func TestManPageSynopsis(t *testing.T) {
+	cmds := Build("app", map[string]interface{}{
+		"copy": &copyCommand{},
+		"run":  func([]string) error { return nil },
+	})
+
+	dir := t.TempDir()
+	testingx.Call(t, cmds.ManPageTree, dir).NoError()
+	copyPage := testingx.CallAs[[]byte](t, os.ReadFile, filepath.Join(dir, "app-copy.1")).NoError().Capture()
+	runPage := testingx.CallAs[[]byte](t, os.ReadFile, filepath.Join(dir, "app-run.1")).NoError().Capture()
+	testingx.Capture(t, string(copyPage)).Contains(".B app\\-copy\n[\\fIOPTIONS\\fR] <src> <dst>\n")
+	testingx.Capture(t, string(runPage)).Contains(".B app\\-run\n[\\fIOPTIONS\\fR] [\\fIARGS\\fR...]\n")
 }

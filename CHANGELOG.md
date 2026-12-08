@@ -5,6 +5,7 @@
 - `Injector` build option, so man pages generated without an `Execute` call know about registered modules.
 - `oneof` groups on required fields, through go-config's `oneof` source.
 - `WithUnclaimedFlags` lets a command receive flags its config does not claim, and `WithFlagDocs` documents them in help, completion and man pages.
+- `WithArgs`, or `Command.Args`, documents a command's positional arguments in its help usage line and man page synopsis.
 
 ## IMPROVEMENTS
 
@@ -15,7 +16,8 @@
 ## BUG FIXES
 
 - A flag belonging to a registered inject module is no longer rejected as unknown.
-- Help's usage line includes the program name and every parent command, even without a `""` entry.
+- Help's usage line includes the program name and every parent command, even without a `""` entry, and for commands nested through `WithChildren`.
+- A `Command` given in the tree without a `Name` takes its name from its key.
 - `FormatErrors` returns every error it does not print, whatever its code.
 - A boolean flag no longer takes the argument after it as its value, so `app build --debug ./proj` keeps `./proj`.
 

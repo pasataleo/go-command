@@ -67,11 +67,7 @@ func manPage(name string, cmd *Command, version string, date time.Time, found ma
 	// SYNOPSIS
 	fmt.Fprintf(&sb, ".SH SYNOPSIS\n")
 	fmt.Fprintf(&sb, ".B %s\n", roffEscape(name))
-	if len(cmd.Children) > 0 {
-		fmt.Fprintf(&sb, "[\\fIOPTIONS\\fR] [\\fICOMMAND\\fR] [\\fIARGS\\fR...]\n")
-	} else {
-		fmt.Fprintf(&sb, "[\\fIOPTIONS\\fR] [\\fIARGS\\fR...]\n")
-	}
+	fmt.Fprintf(&sb, "%s\n", manSynopsis(cmd))
 
 	// COMMANDS
 	var childNames []string
@@ -145,4 +141,17 @@ func roffEscape(s string) string {
 	s = strings.ReplaceAll(s, "\\", "\\\\")
 	s = strings.ReplaceAll(s, "-", "\\-")
 	return s
+}
+
+func manSynopsis(cmd *Command) string {
+	parts := []string{"[\\fIOPTIONS\\fR]"}
+	if len(cmd.Children) > 0 {
+		parts = append(parts, "[\\fICOMMAND\\fR]")
+	}
+	if cmd.Args != "" {
+		parts = append(parts, roffEscape(cmd.Args))
+	} else {
+		parts = append(parts, "[\\fIARGS\\fR...]")
+	}
+	return strings.Join(parts, " ")
 }
