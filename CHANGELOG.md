@@ -5,11 +5,11 @@
 - `Injector` build option, so man pages generated without an `Execute` call know about registered modules.
 - `oneof` groups on required fields, through go-config's `oneof` source.
 - `WithUnclaimedFlags` lets a command receive flags its config does not claim, and `WithFlagDocs` documents them in help, completion and man pages.
-- Positional arguments: config fields tagged `arg` take them, help and man pages document them, and an argument nothing takes is an `UnexpectedArgument` error unless the command implements `WithUnclaimedArguments` to receive it.
+- Positional arguments: config fields tagged with their index, as `arg:"0"`, take them, as can registered modules' fields, help and man pages document them, and an argument nothing takes is an `UnexpectedArgument` error unless the command implements `WithUnclaimedArguments` to receive it.
 
 ## IMPROVEMENTS
 
-- Help, completion and man pages cover registered inject modules' flags and environment variables, generate subcommands' man pages from the same sources as the root's, and show a `oneof` field as `(required: one of --port, --socket)`.
+- Help, completion and man pages cover registered inject modules' flags, environment variables and arguments, generate subcommands' man pages from the same sources as the root's, and show a `oneof` field as `(required: one of --port, --socket)`.
 - `FormatErrors` prints `ConflictingValues` errors.
 - `version` and `--version` default to the version the binary was built at, or `dev`, so `command.Version` is optional.
 

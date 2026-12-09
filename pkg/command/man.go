@@ -7,8 +7,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/pasataleo/go-config/pkg/config"
 )
 
 const manCommand = "__man"
@@ -20,20 +18,18 @@ func (commands *Commands) ManPageTree(dir string) error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	return writeManPages(dir, commands.Command, commands.Root, commands.Version, time.Now(), commands.docConfig())
+	return commands.writeManPages(dir, commands.Command, commands.Root, time.Now())
 }
 
-// writeManPages takes the config rather than a prepared map so that every
-// command in the tree derives its own metadata the same way, modules included.
-func writeManPages(dir, prefix string, cmd *Command, version string, date time.Time, cfg *config.Config) error {
-	content := manPage(prefix, cmd, version, date, findAll(cfg, cmd.Config))
+func (commands *Commands) writeManPages(dir, prefix string, cmd *Command, date time.Time) error {
+	content := manPage(prefix, cmd, commands.Version, date, commands.find(cmd))
 	path := filepath.Join(dir, prefix+".1")
 	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 		return err
 	}
 	for name, child := range cmd.Children {
 		if !child.Hidden {
-			if err := writeManPages(dir, prefix+"-"+name, child, version, date, cfg); err != nil {
+			if err := commands.writeManPages(dir, prefix+"-"+name, child, date); err != nil {
 				return err
 			}
 		}

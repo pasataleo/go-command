@@ -1382,8 +1382,8 @@ func TestFlagsBeforeSubcommandAreNotItsFlags(t *testing.T) {
 }
 
 type copyCommand struct {
-	Src   string `arg:"src" required:"src" usage:"file to copy"`
-	Dst   string `arg:"dst" required:"dst"`
+	Src   string `arg:"0" required:"src" usage:"file to copy"`
+	Dst   string `arg:"1" required:"dst"`
 	Force bool   `flag:"force"`
 
 	Ran      bool
@@ -1397,7 +1397,7 @@ func (c *copyCommand) Execute(args []string) error {
 }
 
 type openConfig struct {
-	File string `arg:"file" required:"file"`
+	File string `arg:"0" required:"file"`
 }
 
 func TestManPageSynopsis(t *testing.T) {
@@ -1450,7 +1450,7 @@ func (c *commandWithoutArgumentFields) Execute(args []string) error {
 }
 
 type commandTakingExtras struct {
-	Target string `arg:"target" required:"target"`
+	Target string `arg:"0" required:"target"`
 
 	got []string
 }
@@ -1526,14 +1526,14 @@ func TestHelpUsageLineUnclaimedArguments(t *testing.T) {
 }
 
 type optionalArguments struct {
-	Target string   `arg:"target" required:"target"`
-	Name   string   `arg:"name" default:"main" usage:"what to call it"`
-	Files  []string `arg:"files"`
+	Target string   `arg:"0" required:"target"`
+	Name   string   `arg:"1" default:"main" usage:"what to call it"`
+	Files  []string `arg:"2"`
 }
 
 func TestHelpUsageLineArguments(t *testing.T) {
 	type repeatedRequired struct {
-		Files []string `arg:"files" required:"files"`
+		Files []string `arg:"0" required:"files"`
 	}
 
 	tree := map[string]interface{}{
@@ -1585,8 +1585,8 @@ func TestManPageArguments(t *testing.T) {
 
 func TestBuildPanicsOnAmbiguousArguments(t *testing.T) {
 	type requiredAfterOptional struct {
-		First  string `arg:"first"`
-		Second string `arg:"second" required:"second"`
+		First  string `arg:"0"`
+		Second string `arg:"1" required:"second"`
 	}
 
 	testingx.Panics(t, nil, Build, "app", map[string]interface{}{
@@ -1595,8 +1595,8 @@ func TestBuildPanicsOnAmbiguousArguments(t *testing.T) {
 }
 
 type passThroughCommand struct {
-	Target string   `arg:"target" required:"target"`
-	Rest   []string `arg:"rest"`
+	Target string   `arg:"0" required:"target"`
+	Rest   []string `arg:"1"`
 }
 
 func (c *passThroughCommand) Execute([]string) error { return nil }
@@ -1658,4 +1658,121 @@ func TestSeparatorAloneShowsGroupHelp(t *testing.T) {
 	})
 
 	testingx.Capture(t, output).Contains("Usage:\n  app [command]\n")
+}
+
+type targetModule struct {
+	Target string `arg:"0" required:"target" usage:"what to run against"`
+}
+
+func (m *targetModule) Install(*inject.Source) error { return nil }
+
+type forceConfig struct {
+	Force bool `flag:"force"`
+}
+
+func moduleTree(mod inject.Module, run func([]string) error) (map[string]interface{}, OptionsFn) {
+	injector := inject.New()
+	injector.Register(mod)
+	return map[string]interface{}{
+		"run": &Command{Config: new(forceConfig), Command: run},
+	}, Injector(injector)
+}
+
+func TestModuleArgumentsAreTaken(t *testing.T) {
+	mod := new(targetModule)
+	var received []string
+	tree, injector := moduleTree(mod, func(args []string) error { received = args; return nil })
+
+	testingx.Call(t, Build("app", tree, injector).Execute, []string{"run", "web"}).NoError()
+	testingx.Capture(t, mod.Target).Equal("web")
+	testingx.Capture(t, received).Equal([]string(nil))
+}
+
+func TestModuleArgumentsAreRequired(t *testing.T) {
+	tree, injector := moduleTree(new(targetModule), func([]string) error { return nil })
+
+	testingx.Call(t, Build("app", tree, injector).Execute, []string{"run"}).ErrorContains("target")
+}
+
+func TestModuleArgumentsReachCommandsWithoutConfig(t *testing.T) {
+	mod := new(targetModule)
+	injector := inject.New()
+	injector.Register(mod)
+	tree := map[string]interface{}{"run": func([]string) error { return nil }}
+
+	testingx.Call(t, Build("app", tree, Injector(injector)).Execute, []string{"run", "web"}).NoError()
+	testingx.Capture(t, mod.Target).Equal("web")
+}
+
+func TestModuleArgumentsShareTheCommands(t *testing.T) {
+	mod := new(sourceModule)
+	injector := inject.New()
+	injector.Register(mod)
+	cmd := new(copyCommand)
+
+	testingx.Call(t, Build("app", map[string]interface{}{"copy": cmd}, Injector(injector)).Execute, []string{"copy", "a", "b"}).NoError()
+	testingx.Capture(t, []string{cmd.Src, cmd.Dst, mod.Copy}).Equal([]string{"a", "b", "a"})
+}
+
+type sourceModule struct {
+	Copy string `arg:"0;src"`
+}
+
+func (m *sourceModule) Install(*inject.Source) error { return nil }
+
+func TestHelpListsModuleArguments(t *testing.T) {
+	tree, injector := moduleTree(new(targetModule), func([]string) error { return nil })
+
+	output := capture(t, func(opts OptionsFn) {
+		testingx.Call(t, Build("app", tree, injector, opts).Execute, []string{"run", "--help"}).NoError()
+	})
+
+	testingx.Capture(t, output).Contains("Usage:\n  app run <target>\n")
+	testingx.Capture(t, output).Contains("\nArguments:\n  target  what to run against\n")
+}
+
+func TestManPageListsModuleArguments(t *testing.T) {
+	tree, injector := moduleTree(new(targetModule), func([]string) error { return nil })
+
+	dir := t.TempDir()
+	testingx.Call(t, Build("app", tree, injector).ManPageTree, dir).NoError()
+	page := testingx.CallAs[[]byte](t, os.ReadFile, filepath.Join(dir, "app-run.1")).NoError().Capture()
+	testingx.Capture(t, string(page)).Contains(".SH ARGUMENTS\n.TP\n\\fItarget\\fR\nwhat to run against\n.SH OPTIONS\n")
+}
+
+type extraModule struct {
+	Extra string `arg:"2"`
+}
+
+func (m *extraModule) Install(*inject.Source) error { return nil }
+
+func TestBuildPanicsOnModuleArgumentsThatLeaveAGap(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(extraModule))
+
+	testingx.Panics(t, nil, Build, "app", map[string]interface{}{"copy": new(copyCommand)}, Injector(injector)).Equal(`argument "extra" takes index 2, but no argument takes index 0`)
+}
+
+type misnamedModule struct {
+	Copy string `arg:"0"`
+}
+
+func (m *misnamedModule) Install(*inject.Source) error { return nil }
+
+func TestBuildPanicsOnModuleArgumentConflicts(t *testing.T) {
+	injector := inject.New()
+	injector.Register(new(misnamedModule))
+
+	testingx.Panics(t, nil, Build, "app", map[string]interface{}{"copy": new(copyCommand)}, Injector(injector)).Equal(`Src and 0.Copy both take argument 0, but name it "src" and "copy"`)
+}
+
+func TestBuildPanicsOnBooleanFlagConflicts(t *testing.T) {
+	testingx.Panics(t, nil, Build, "app", map[string]interface{}{
+		"copy": &Command{Config: &struct {
+			Copy    copyCommand
+			Options struct {
+				Force string `flag:"force"`
+			}
+		}{}, Command: func([]string) error { return nil }},
+	}).Equal("Copy.Force and Options.Force both read --force, but only Copy.Force is a boolean")
 }

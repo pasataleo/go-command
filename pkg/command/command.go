@@ -93,10 +93,8 @@ func (command *Command) Execute(args []string, config *config.Config) error {
 // every flag the command accepts, as candidates for suggesting a name the
 // command did not recognise.
 func (command *Command) run(config *config.Config, unclaimed map[string][]string, known []string, positionals func() ([]string, error)) error {
-	if command.Config != nil {
-		if err := config.Assign(command.Config); err != nil {
-			return err
-		}
+	if err := config.Assign(command.target()); err != nil {
+		return err
 	}
 
 	if command.UnclaimedFlags != nil {
@@ -122,14 +120,20 @@ func (command *Command) run(config *config.Config, unclaimed map[string][]string
 }
 
 func (command *Command) leftoverArguments(arguments *positional.Source) func() ([]string, error) {
-	given := arguments.Unclaimed()
 	return func() ([]string, error) {
-		leftover := arguments.Unclaimed()
+		leftover := arguments.Validate(command.arguments)
 		if len(leftover) > 0 && command.UnclaimedArguments == "" {
-			return nil, unexpectedArguments(leftover, given[0], command.Children)
+			return nil, unexpectedArguments(leftover, arguments.Validate(nil)[0], command.Children)
 		}
 		return leftover, nil
 	}
+}
+
+func (command *Command) target() interface{} {
+	if command.Config == nil {
+		return new(struct{})
+	}
+	return command.Config
 }
 
 func (command *Command) prepare() *Command {
@@ -138,9 +142,6 @@ func (command *Command) prepare() *Command {
 	}
 	if len(command.FlagDocs) > 0 && command.UnclaimedFlags == nil {
 		panic("command " + command.Name + " documents flags with FlagDocs but has no UnclaimedFlags to receive them")
-	}
-	if command.Config != nil {
-		command.arguments = positional.Find(command.Config)
 	}
 	return command
 }

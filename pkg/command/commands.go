@@ -1,7 +1,6 @@
 package command
 
 import (
-	"fmt"
 	"maps"
 	"os"
 	"time"
@@ -82,6 +81,7 @@ func Build(command string, commands interface{}, opts ...OptionsFn) *Commands {
 	for _, opt := range opts {
 		opt(cmd)
 	}
+	cmd.findArguments(root)
 	return cmd
 }
 
@@ -103,7 +103,7 @@ func (commands *Commands) Execute(args []string) error {
 	}
 
 	command, current, args := commands.Root.navigate(commands.Command, args)
-	found := findAll(commands.docConfig(), command.Config)
+	found := commands.find(command)
 
 	if isComplete {
 		for _, c := range commands.complete(command, completionCurrent, found) {
@@ -175,14 +175,14 @@ func (commands *Commands) Execute(args []string) error {
 		if err := os.MkdirAll(args[1], 0755); err != nil {
 			return err
 		}
-		return writeManPages(args[1], commands.Command, commands.Root, commands.Version, time.Now(), cfg)
+		return commands.writeManPages(args[1], commands.Command, commands.Root, time.Now())
 	}
 
 	if command.Command != nil {
 		return command.run(cfg, unclaimed, flagNames(knownFlags, command.FlagDocs), command.leftoverArguments(arguments))
 	}
 
-	if len(arguments.Unclaimed()) > 0 || len(values) > 0 {
+	if len(arguments.Validate(nil)) > 0 || len(values) > 0 {
 		return unknownCommand(current, command.Children)
 	}
 
@@ -223,27 +223,19 @@ func (commands *Commands) docConfig() *config.Config {
 	return config.New(commands.defaultSources(new(positional.Source), new(flags.Source))...)
 }
 
-// findAll collects the metadata for a command's own config struct together with
-// the structs the sources bring along themselves - the modules registered on the
-// injector, which carry flags and environment variables of their own but which
-// nothing the caller owns points at. Find does not walk those, so help text,
-// completion, man pages and flag validation would all miss them.
-func findAll(cfg *config.Config, target interface{}) map[string]map[string]interface{} {
-	found := make(map[string]map[string]interface{})
-	merge := func(m map[string]map[string]interface{}, prefix string) {
-		for path, sources := range m {
-			found[prefix+path] = sources
-		}
+func (commands *Commands) find(command *Command) map[string]map[string]interface{} {
+	return commands.docConfig().Find(command.target())
+}
+
+func (commands *Commands) findArguments(command *Command) {
+	if command == nil {
+		return
 	}
-	if target != nil {
-		merge(cfg.Find(target), "")
+	commands.find(command)
+	command.arguments = positional.Find(command.target(), commands.injector())
+	for _, child := range command.Children {
+		commands.findArguments(child)
 	}
-	for i, target := range cfg.AdditionalTargets() {
-		// Paths are relative to each target's own root, so they can collide
-		// across targets. Only the values are ever read, never the key.
-		merge(cfg.Find(target), fmt.Sprintf("%d\x00", i))
-	}
-	return found
 }
 
 // flagNames names every flag a command accepts: its config's, and those it

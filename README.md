@@ -121,12 +121,12 @@ command.Build("app", map[string]interface{}{
 
 ### Positional arguments
 
-A config field tagged `arg` takes a positional argument, through go-config's `args` source. Arguments take positions in the order the fields are declared, and flags can go between them:
+A config field tagged `arg` takes a positional argument, through go-config's `args` source. The tag gives its index, and the name shown in help is the field's name in kebab-case unless the tag gives one after a `;`, as `arg:"0;source"`. Flags can go between arguments:
 
 ```go
 type copyCommand struct {
-    Src   string `arg:"src" required:"src" usage:"file to copy"`
-    Dst   string `arg:"dst" required:"dst" usage:"where to copy it"`
+    Src   string `arg:"0" required:"src" usage:"file to copy"`
+    Dst   string `arg:"1" required:"dst" usage:"where to copy it"`
     Force bool   `flag:"force"`
 }
 ```
@@ -137,7 +137,7 @@ An argument no field takes is rejected with an `UnexpectedArgument` error, as an
 
 ```go
 type run struct {
-    Target string `arg:"target" required:"target"`
+    Target string `arg:"0" required:"target"`
 }
 
 func (r *run) UnclaimedArguments() string { return "args" }
@@ -151,7 +151,7 @@ A `Command` sets the same through its `UnclaimedArguments` field. A bare `func([
 
 - Help's usage line and the man page synopsis show the arguments after the command's path, as `app copy <src> <dst>` or `app run <target> [args...]`: `<name>` is required, `[name]` optional, and `...` marks a slice or the arguments a command takes itself. An `Arguments:` section in help, and `ARGUMENTS` in the man page, list the fields' arguments with their `usage` and `default`.
 - A command's `Execute` gets only the arguments no field took, so a command without `WithUnclaimedArguments` always gets none.
-- `Build` panics on arguments that can't be parsed unambiguously: an optional argument before a required one, or a slice that isn't last.
+- `Build` panics on arguments that can't be parsed unambiguously: a gap in the indices, two fields giving one index different names or shapes, an optional argument before a required one, or a slice that isn't last. It panics too on fields that share a flag but disagree on whether it is a boolean.
 - `Command.Execute(args, config)`, which runs a command with a config the caller built, passes every argument through: the caller's config decides what its fields take.
 
 ## Config
@@ -259,6 +259,8 @@ injector.Register(&DatabaseModule{})
 ```
 
 Registered modules are wiring for the whole program rather than for one command, so `--db-host` is accepted by every command and documented on every help page and man page — nothing in the command tree has to point at the module for that to happen.
+
+A module can declare positional arguments too, though a command's arguments are usually better left to the command. Like its flags, they apply to every command, so they have to fit every command's arguments: a module that names an index a command also takes reads the same word, and has to give it the same name, as `arg:"0;src"`, while an index only the module declares is added to the command's arguments and its help. `Build` panics on a module argument that leaves a gap in any command's, as `arg:"2"` does on a command that takes none.
 
 Because the injector is what knows about the modules, `ManPageTree` needs the `Injector` option to document them; generating pages from a `Commands` built without it will describe only the commands' own config structs.
 
