@@ -36,6 +36,7 @@ Functionality that will be removed in a future release.
 - `Commands.Execute` takes only the arguments; the injector moves to the `Injector` build option.
 - Subcommand names come before flags: a flag before a subcommand's name isn't one of its flags.
 - A positional argument no config field takes is an error, except for a bare `func([]string) error`; a struct command or `Command` that read its arguments in `Execute` has to take them.
+- The `--` that ends flags is no longer passed to the command wherever it appears, only the arguments around it, and a built-in command's name after it, as in `app -- help`, is an argument.
 
 ## UPGRADE NOTES
 

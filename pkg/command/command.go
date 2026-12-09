@@ -85,13 +85,14 @@ type Command struct {
 }
 
 func (command *Command) Execute(args []string, config *config.Config) error {
-	return command.run(args, config, nil, nil, nil)
+	return command.run(config, nil, nil, func() ([]string, error) { return args, nil })
 }
 
 // run assigns the config, hands the command the flags its config left
-// unclaimed, and runs it. known names every flag the command accepts, as
-// candidates for suggesting a name the command did not recognise.
-func (command *Command) run(args []string, config *config.Config, arguments *positional.Source, unclaimed map[string][]string, known []string) error {
+// unclaimed, and runs it with the arguments positionals gives it. known names
+// every flag the command accepts, as candidates for suggesting a name the
+// command did not recognise.
+func (command *Command) run(config *config.Config, unclaimed map[string][]string, known []string, positionals func() ([]string, error)) error {
 	if command.Config != nil {
 		if err := config.Assign(command.Config); err != nil {
 			return err
@@ -113,25 +114,22 @@ func (command *Command) run(args []string, config *config.Config, arguments *pos
 		}
 	}
 
-	leftover, err := command.leftoverArguments(args, arguments)
+	args, err := positionals()
 	if err != nil {
 		return err
 	}
-	return command.Command(leftover)
+	return command.Command(args)
 }
 
-func (command *Command) leftoverArguments(args []string, arguments *positional.Source) ([]string, error) {
-	if arguments == nil {
-		return args, nil
+func (command *Command) leftoverArguments(arguments *positional.Source) func() ([]string, error) {
+	given := arguments.Unclaimed()
+	return func() ([]string, error) {
+		leftover := arguments.Unclaimed()
+		if len(leftover) > 0 && command.UnclaimedArguments == "" {
+			return nil, unexpectedArguments(leftover, given[0], command.Children)
+		}
+		return leftover, nil
 	}
-	leftover := args
-	if command.Config != nil {
-		leftover = arguments.Unclaimed()
-	}
-	if len(leftover) > 0 && command.UnclaimedArguments == "" {
-		return nil, unexpectedArguments(leftover, args[0], command.Children)
-	}
-	return leftover, nil
 }
 
 func (command *Command) prepare() *Command {

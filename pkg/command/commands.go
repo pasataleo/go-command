@@ -118,9 +118,6 @@ func (commands *Commands) Execute(args []string) error {
 
 	var values map[string][]string
 	args, values = flags.Parse(args, withDocumented(knownFlags, command.FlagDocs))
-	if len(args) > 0 && args[0] == "--" {
-		args = args[1:]
-	}
 	flagsSource := flags.NewSource(values)
 	arguments := positional.NewSource(args)
 	cfg := config.New(commands.defaultSources(arguments, flagsSource)...)
@@ -182,10 +179,10 @@ func (commands *Commands) Execute(args []string) error {
 	}
 
 	if command.Command != nil {
-		return command.run(args, cfg, arguments, unclaimed, flagNames(knownFlags, command.FlagDocs))
+		return command.run(cfg, unclaimed, flagNames(knownFlags, command.FlagDocs), command.leftoverArguments(arguments))
 	}
 
-	if len(args) > 0 || len(values) > 0 {
+	if len(arguments.Unclaimed()) > 0 || len(values) > 0 {
 		return unknownCommand(current, command.Children)
 	}
 

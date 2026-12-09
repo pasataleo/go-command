@@ -277,7 +277,7 @@ command.Build("app", map[string]interface{}{
 })
 ```
 
-Use `--` to stop subcommand routing and pass remaining args to the current command.
+Use `--` to stop subcommand routing and flag parsing: every word after it is a positional argument for the current command, even one that looks like a flag or names a built-in command such as `help`. The `--` itself isn't an argument, so `app run a -- --loud b` gives `a`, `--loud` and `b`. Only the first `--` counts: a later one is an ordinary argument.
 
 ## Built-in commands
 

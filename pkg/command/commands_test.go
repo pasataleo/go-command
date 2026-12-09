@@ -1604,8 +1604,8 @@ func (c *passThroughCommand) Execute([]string) error { return nil }
 func TestArgumentsTrailingSliceTakesTheRest(t *testing.T) {
 	cmd := new(passThroughCommand)
 
-	testingx.Call(t, Build("app", map[string]interface{}{"run": cmd}).Execute, []string{"run", "web", "a", "b"}).NoError()
-	testingx.Capture(t, *cmd).Equal(passThroughCommand{Target: "web", Rest: []string{"a", "b"}})
+	testingx.Call(t, Build("app", map[string]interface{}{"run": cmd}).Execute, []string{"run", "web", "--", "-v", "x"}).NoError()
+	testingx.Capture(t, *cmd).Equal(passThroughCommand{Target: "web", Rest: []string{"-v", "x"}})
 }
 
 func TestFormatErrorsUnexpectedArgument(t *testing.T) {
@@ -1623,4 +1623,39 @@ func TestFormatErrorsUnexpectedArgument(t *testing.T) {
 	})
 
 	testingx.Capture(t, output).Equal("unexpected argument: migrat\ndid you mean: migrate?\n")
+}
+
+func TestSeparatorIsNotAnArgument(t *testing.T) {
+	tests := map[string]struct {
+		args []string
+		want []string
+	}{
+		"between arguments":   {[]string{"run", "a", "--", "--loud", "b"}, []string{"a", "--loud", "b"}},
+		"only the first":      {[]string{"run", "--", "one", "--"}, []string{"one", "--"}},
+		"reserved word after": {[]string{"run", "--", "help"}, []string{"help"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var got []string
+			cmds := Build("app", map[string]interface{}{
+				"run": func(args []string) error {
+					got = args
+					return nil
+				},
+			})
+
+			testingx.Call(t, cmds.Execute, tt.args).NoError()
+			testingx.Capture(t, got).Equal(tt.want)
+		})
+	}
+}
+
+func TestSeparatorAloneShowsGroupHelp(t *testing.T) {
+	output := capture(t, func(opts OptionsFn) {
+		cmds := Build("app", map[string]interface{}{"run": "Run something"}, opts)
+
+		testingx.Call(t, cmds.Execute, []string{"--"}).NoError()
+	})
+
+	testingx.Capture(t, output).Contains("Usage:\n  app [command]\n")
 }
