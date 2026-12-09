@@ -90,6 +90,18 @@ func manPage(name string, cmd *Command, version string, date time.Time, found ma
 		}
 	}
 
+	argumentDocs := documentArguments(cmd.arguments, found)
+	if len(argumentDocs) > 0 {
+		fmt.Fprintf(&sb, ".SH ARGUMENTS\n")
+		for _, doc := range argumentDocs {
+			fmt.Fprintf(&sb, ".TP\n")
+			fmt.Fprintf(&sb, "\\fI%s\\fR\n", roffEscape(doc.Name))
+			if desc := annotate(doc.Usage, doc.Default, ""); desc != "" {
+				fmt.Fprintf(&sb, "%s\n", roffEscape(desc))
+			}
+		}
+	}
+
 	// OPTIONS
 	flagList := collectFlags(found, cmd.FlagDocs)
 	if len(flagList) > 0 {
@@ -97,7 +109,7 @@ func manPage(name string, cmd *Command, version string, date time.Time, found ma
 		for _, flag := range flagList {
 			fmt.Fprintf(&sb, ".TP\n")
 			fmt.Fprintf(&sb, "\\fB\\-\\-%s\\fR\n", roffEscape(flag.Name))
-			desc := manAnnotate(flag.Usage, flag.Default, flag.Requirement)
+			desc := annotate(flag.Usage, flag.Default, flag.Requirement)
 			if desc != "" {
 				fmt.Fprintf(&sb, "%s\n", roffEscape(desc))
 			}
@@ -111,7 +123,7 @@ func manPage(name string, cmd *Command, version string, date time.Time, found ma
 		for _, ev := range envVars {
 			fmt.Fprintf(&sb, ".TP\n")
 			fmt.Fprintf(&sb, "\\fB%s\\fR\n", roffEscape(ev.name))
-			desc := manAnnotate(ev.desc, ev.def, ev.requirement)
+			desc := annotate(ev.desc, ev.def, ev.requirement)
 			if desc != "" {
 				fmt.Fprintf(&sb, "%s\n", roffEscape(desc))
 			}
@@ -121,7 +133,7 @@ func manPage(name string, cmd *Command, version string, date time.Time, found ma
 	return sb.String()
 }
 
-func manAnnotate(desc, def, requirement string) string {
+func annotate(desc, def, requirement string) string {
 	if def != "" {
 		if desc != "" {
 			desc += " "
@@ -148,10 +160,8 @@ func manSynopsis(cmd *Command) string {
 	if len(cmd.Children) > 0 {
 		parts = append(parts, "[\\fICOMMAND\\fR]")
 	}
-	if cmd.Args != "" {
-		parts = append(parts, roffEscape(cmd.Args))
-	} else {
-		parts = append(parts, "[\\fIARGS\\fR...]")
+	if usage := cmd.usageArguments(); usage != "" {
+		parts = append(parts, roffEscape(usage))
 	}
 	return strings.Join(parts, " ")
 }

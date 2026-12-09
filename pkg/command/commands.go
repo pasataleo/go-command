@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	positional "github.com/pasataleo/go-config/pkg/args"
 	"github.com/pasataleo/go-config/pkg/config"
 	"github.com/pasataleo/go-config/pkg/defaults"
 	"github.com/pasataleo/go-config/pkg/env"
@@ -121,7 +122,8 @@ func (commands *Commands) Execute(args []string) error {
 		args = args[1:]
 	}
 	flagsSource := flags.NewSource(values)
-	cfg := config.New(commands.defaultSources(flagsSource)...)
+	arguments := positional.NewSource(args)
+	cfg := config.New(commands.defaultSources(arguments, flagsSource)...)
 
 	unclaimedFlags := flagsSource.Validate(knownFlags)
 	unclaimed := make(map[string][]string)
@@ -180,7 +182,7 @@ func (commands *Commands) Execute(args []string) error {
 	}
 
 	if command.Command != nil {
-		return command.run(args, cfg, unclaimed, flagNames(knownFlags, command.FlagDocs))
+		return command.run(args, cfg, arguments, unclaimed, flagNames(knownFlags, command.FlagDocs))
 	}
 
 	if len(args) > 0 || len(values) > 0 {
@@ -191,10 +193,11 @@ func (commands *Commands) Execute(args []string) error {
 	return nil
 }
 
-func (commands *Commands) defaultSources(flags *flags.Source) []config.Source {
+func (commands *Commands) defaultSources(arguments *positional.Source, flags *flags.Source) []config.Source {
 	return []config.Source{
 		// oneof first, so it sees every field before a source claims it.
 		new(oneof.Source),
+		arguments,
 		flags,
 		new(env.Source),
 		commands.injector(),
@@ -220,7 +223,7 @@ func (commands *Commands) injector() *inject.Source {
 // tags rather than parsed values, and it never calls Start and never opens a
 // scope, so no module is installed and nothing is bound.
 func (commands *Commands) docConfig() *config.Config {
-	return config.New(commands.defaultSources(new(flags.Source))...)
+	return config.New(commands.defaultSources(new(positional.Source), new(flags.Source))...)
 }
 
 // findAll collects the metadata for a command's own config struct together with

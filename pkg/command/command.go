@@ -3,6 +3,7 @@ package command
 import (
 	"slices"
 
+	positional "github.com/pasataleo/go-config/pkg/args"
 	"github.com/pasataleo/go-config/pkg/config"
 	"github.com/pasataleo/go-config/pkg/didyoumean"
 	"github.com/pasataleo/go-config/pkg/flags"
@@ -25,10 +26,6 @@ type WithChildren interface {
 	Children() map[string]interface{}
 }
 
-type WithArgs interface {
-	Args() string
-}
-
 // WithUnclaimedFlags is implemented by a command that accepts flags beyond its
 // config. Flags no config field claims are not rejected; they are handed to
 // UnclaimedFlags, by name with every value given, once the config is assigned
@@ -43,6 +40,10 @@ type WithUnclaimedFlags interface {
 // Describable, it is called once, when the command is built.
 type WithFlagDocs interface {
 	FlagDocs() []FlagDoc
+}
+
+type WithUnclaimedArguments interface {
+	UnclaimedArguments() string
 }
 
 // FlagDoc is how a flag is documented in help, completion and man pages. It
@@ -63,7 +64,6 @@ type FlagDoc struct {
 type Command struct {
 	Name        string
 	Description string
-	Args        string
 	Hidden      bool
 
 	Config interface{}
@@ -76,18 +76,22 @@ type Command struct {
 	UnclaimedFlags func(map[string][]string) ([]string, error)
 	FlagDocs       []FlagDoc
 
+	UnclaimedArguments string
+
 	Parent   *Command
 	Children map[string]*Command
+
+	arguments []positional.Arg
 }
 
 func (command *Command) Execute(args []string, config *config.Config) error {
-	return command.run(args, config, nil, nil)
+	return command.run(args, config, nil, nil, nil)
 }
 
 // run assigns the config, hands the command the flags its config left
 // unclaimed, and runs it. known names every flag the command accepts, as
 // candidates for suggesting a name the command did not recognise.
-func (command *Command) run(args []string, config *config.Config, unclaimed map[string][]string, known []string) error {
+func (command *Command) run(args []string, config *config.Config, arguments *positional.Source, unclaimed map[string][]string, known []string) error {
 	if command.Config != nil {
 		if err := config.Assign(command.Config); err != nil {
 			return err
@@ -109,13 +113,36 @@ func (command *Command) run(args []string, config *config.Config, unclaimed map[
 		}
 	}
 
-	return command.Command(args)
+	leftover, err := command.leftoverArguments(args, arguments)
+	if err != nil {
+		return err
+	}
+	return command.Command(leftover)
 }
 
-// check panics on a command that cannot work as built.
-func (command *Command) check() *Command {
-	if command != nil && len(command.FlagDocs) > 0 && command.UnclaimedFlags == nil {
+func (command *Command) leftoverArguments(args []string, arguments *positional.Source) ([]string, error) {
+	if arguments == nil {
+		return args, nil
+	}
+	leftover := args
+	if command.Config != nil {
+		leftover = arguments.Unclaimed()
+	}
+	if len(leftover) > 0 && command.UnclaimedArguments == "" {
+		return nil, unexpectedArguments(leftover, args[0], command.Children)
+	}
+	return leftover, nil
+}
+
+func (command *Command) prepare() *Command {
+	if command == nil {
+		return nil
+	}
+	if len(command.FlagDocs) > 0 && command.UnclaimedFlags == nil {
 		panic("command " + command.Name + " documents flags with FlagDocs but has no UnclaimedFlags to receive them")
+	}
+	if command.Config != nil {
+		command.arguments = positional.Find(command.Config)
 	}
 	return command
 }
@@ -126,10 +153,10 @@ func parseCommand(name string, cmd interface{}) *Command {
 	}
 
 	if command, ok := cmd.(*Command); ok {
-		return command.named(name).check()
+		return command.named(name).prepare()
 	}
 	if command, ok := cmd.(Command); ok {
-		return command.named(name).check()
+		return command.named(name).prepare()
 	}
 
 	if description, ok := cmd.(string); ok {
@@ -141,8 +168,9 @@ func parseCommand(name string, cmd interface{}) *Command {
 
 	if fn, ok := cmd.(func([]string) error); ok {
 		return &Command{
-			Name:    name,
-			Command: fn,
+			Name:               name,
+			Command:            fn,
+			UnclaimedArguments: "args",
 		}
 	}
 
@@ -157,9 +185,6 @@ func parseCommand(name string, cmd interface{}) *Command {
 	if description, ok := cmd.(Describable); ok {
 		command.Description = description.Description()
 	}
-	if withArgs, ok := cmd.(WithArgs); ok {
-		command.Args = withArgs.Args()
-	}
 	if hidden, ok := cmd.(Hidden); ok {
 		command.Hidden = hidden.Hidden()
 	}
@@ -168,6 +193,9 @@ func parseCommand(name string, cmd interface{}) *Command {
 	}
 	if docs, ok := cmd.(WithFlagDocs); ok {
 		command.FlagDocs = docs.FlagDocs()
+	}
+	if receiver, ok := cmd.(WithUnclaimedArguments); ok {
+		command.UnclaimedArguments = receiver.UnclaimedArguments()
 	}
 	if withChildren, ok := cmd.(WithChildren); ok {
 		for k, v := range withChildren.Children() {
@@ -178,7 +206,7 @@ func parseCommand(name string, cmd interface{}) *Command {
 		}
 	}
 
-	return command.check()
+	return command.prepare()
 }
 
 func (command *Command) linkChildren() {

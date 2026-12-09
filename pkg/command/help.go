@@ -27,10 +27,12 @@ func (commands *Commands) HelpCommand(command *Command, values map[string]map[st
 	if command.Command == nil && len(command.Children) > 0 {
 		commands.Print(" [command]")
 	}
-	if command.Args != "" {
-		commands.Printf(" %s", command.Args)
+	if usage := command.usageArguments(); usage != "" {
+		commands.Printf(" %s", usage)
 	}
 	commands.Println()
+
+	commands.printArguments(documentArguments(command.arguments, values))
 
 	// Commands
 	if len(command.Children) > 0 {

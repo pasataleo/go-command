@@ -554,7 +554,7 @@ func TestHelpUsageLine(t *testing.T) {
 		"run":   "Run something",
 		"store": &dbCommands{},
 		"copy":  &copyCommand{},
-		"open":  &Command{Args: "<file>", Command: func([]string) error { return nil }},
+		"open":  &Command{Config: new(openConfig), Command: func([]string) error { return nil }},
 		"db": map[string]interface{}{
 			"migrate": "Migrate the database",
 		},
@@ -564,13 +564,13 @@ func TestHelpUsageLine(t *testing.T) {
 		args []string
 		want string
 	}{
-		"root":       {[]string{"--help"}, "  app [command]"},
-		"subcommand": {[]string{"run", "--help"}, "  app run"},
-		"group":      {[]string{"db", "--help"}, "  app db [command]"},
-		"nested":     {[]string{"db", "migrate", "--help"}, "  app db migrate"},
-		"children":   {[]string{"store", "migrate", "--help"}, "  app store migrate"},
-		"args":       {[]string{"copy", "--help"}, "  app copy <src> <dst>"},
-		"args field": {[]string{"open", "--help"}, "  app open <file>"},
+		"root":           {[]string{"--help"}, "  app [command]"},
+		"subcommand":     {[]string{"run", "--help"}, "  app run"},
+		"group":          {[]string{"db", "--help"}, "  app db [command]"},
+		"nested":         {[]string{"db", "migrate", "--help"}, "  app db migrate"},
+		"children":       {[]string{"store", "migrate", "--help"}, "  app store migrate [args...]"},
+		"args":           {[]string{"copy", "--help"}, "  app copy <src> <dst>"},
+		"command config": {[]string{"open", "--help"}, "  app open <file>"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -1301,7 +1301,8 @@ func TestBoolFlagLeavesNextArgumentPositional(t *testing.T) {
 	var gotArgs []string
 	cmds := Build("app", map[string]interface{}{
 		"build": &Command{
-			Config: cfg,
+			Config:             cfg,
+			UnclaimedArguments: "project",
 			Command: func(args []string) error {
 				gotArgs = args
 				return nil
@@ -1323,7 +1324,8 @@ func TestNegatedBoolFlagLeavesNextArgumentPositional(t *testing.T) {
 	var gotArgs []string
 	cmds := Build("app", map[string]interface{}{
 		"build": &Command{
-			Config: cfg,
+			Config:             cfg,
+			UnclaimedArguments: "project",
 			Command: func(args []string) error {
 				gotArgs = args
 				return nil
@@ -1341,7 +1343,8 @@ func TestDocumentedBoolFlagLeavesNextArgumentPositional(t *testing.T) {
 	var gotArgs []string
 	cmds := Build("app", map[string]interface{}{
 		"greet": &Command{
-			FlagDocs: []FlagDoc{{Flag: flags.Flag{Name: "loud", Type: reflect.TypeFor[bool]()}}},
+			UnclaimedArguments: "name",
+			FlagDocs:           []FlagDoc{{Flag: flags.Flag{Name: "loud", Type: reflect.TypeFor[bool]()}}},
 			UnclaimedFlags: func(flags map[string][]string) ([]string, error) {
 				received = flags
 				return nil, nil
@@ -1378,11 +1381,24 @@ func TestFlagsBeforeSubcommandAreNotItsFlags(t *testing.T) {
 	testingx.Capture(t, ran).False()
 }
 
-type copyCommand struct{}
+type copyCommand struct {
+	Src   string `arg:"src" required:"src" usage:"file to copy"`
+	Dst   string `arg:"dst" required:"dst"`
+	Force bool   `flag:"force"`
 
-func (c *copyCommand) Args() string { return "<src> <dst>" }
+	Ran      bool
+	Received []string
+}
 
-func (c *copyCommand) Execute([]string) error { return nil }
+func (c *copyCommand) Execute(args []string) error {
+	c.Ran = true
+	c.Received = args
+	return nil
+}
+
+type openConfig struct {
+	File string `arg:"file" required:"file"`
+}
 
 func TestManPageSynopsis(t *testing.T) {
 	cmds := Build("app", map[string]interface{}{
@@ -1395,5 +1411,216 @@ func TestManPageSynopsis(t *testing.T) {
 	copyPage := testingx.CallAs[[]byte](t, os.ReadFile, filepath.Join(dir, "app-copy.1")).NoError().Capture()
 	runPage := testingx.CallAs[[]byte](t, os.ReadFile, filepath.Join(dir, "app-run.1")).NoError().Capture()
 	testingx.Capture(t, string(copyPage)).Contains(".B app\\-copy\n[\\fIOPTIONS\\fR] <src> <dst>\n")
-	testingx.Capture(t, string(runPage)).Contains(".B app\\-run\n[\\fIOPTIONS\\fR] [\\fIARGS\\fR...]\n")
+	testingx.Capture(t, string(runPage)).Contains(".B app\\-run\n[\\fIOPTIONS\\fR] [args...]\n")
+}
+
+func TestArgumentsAssignTheirFields(t *testing.T) {
+	cmd := new(copyCommand)
+
+	testingx.Call(t, Build("app", map[string]interface{}{"copy": cmd}).Execute, []string{"copy", "a.txt", "--force", "b.txt"}).NoError()
+	testingx.Capture(t, *cmd).Equal(copyCommand{Src: "a.txt", Dst: "b.txt", Force: true, Ran: true})
+}
+
+func TestArgumentsMissingRequired(t *testing.T) {
+	cmd := new(copyCommand)
+
+	testingx.Call(t, Build("app", map[string]interface{}{"copy": cmd}).Execute, []string{"copy", "a.txt"}).ErrorContains("required value not set: dst")
+	testingx.Capture(t, cmd.Ran).False()
+}
+
+func TestArgumentsTooMany(t *testing.T) {
+	cmd := new(copyCommand)
+
+	err := Build("app", map[string]interface{}{"copy": cmd}).Execute([]string{"copy", "a", "b", "c"})
+
+	testingx.Capture(t, err).ErrorCode(UnexpectedArgument)
+	testingx.Capture(t, err).ErrorContains("unexpected argument: c")
+	testingx.Capture(t, cmd.Ran).False()
+}
+
+type commandWithoutArgumentFields struct {
+	got []string
+	ran bool
+}
+
+func (c *commandWithoutArgumentFields) Execute(args []string) error {
+	c.got = args
+	c.ran = true
+	return nil
+}
+
+type commandTakingExtras struct {
+	Target string `arg:"target" required:"target"`
+
+	got []string
+}
+
+func (c *commandTakingExtras) UnclaimedArguments() string { return "files" }
+
+func (c *commandTakingExtras) Execute(args []string) error {
+	c.got = args
+	return nil
+}
+
+func TestArgumentsWithoutFieldsAreRejected(t *testing.T) {
+	cmd := new(commandWithoutArgumentFields)
+
+	testingx.Call(t, Build("app", map[string]interface{}{"run": cmd}).Execute, []string{"run", "a", "b"}).ErrorCode(UnexpectedArgument)
+	testingx.Capture(t, cmd.ran).False()
+}
+
+func TestArgumentsLeftOverReachExecute(t *testing.T) {
+	cmd := new(commandTakingExtras)
+
+	testingx.Call(t, Build("app", map[string]interface{}{"run": cmd}).Execute, []string{"run", "web", "a", "b"}).NoError()
+	testingx.Capture(t, cmd.Target).Equal("web")
+	testingx.Capture(t, cmd.got).Equal([]string{"a", "b"})
+}
+
+func TestArgumentsFunctionShortcutTakesThemAll(t *testing.T) {
+	var got []string
+	cmds := Build("app", map[string]interface{}{
+		"run": func(args []string) error {
+			got = args
+			return nil
+		},
+	})
+
+	testingx.Call(t, cmds.Execute, []string{"run", "a", "b"}).NoError()
+	testingx.Capture(t, got).Equal([]string{"a", "b"})
+}
+
+func TestArgumentsCommandWithoutConfigRejectsThem(t *testing.T) {
+	var ran bool
+	cmds := Build("app", map[string]interface{}{
+		"run": &Command{Command: func([]string) error {
+			ran = true
+			return nil
+		}},
+	})
+
+	testingx.Call(t, cmds.Execute, []string{"run", "a"}).ErrorCode(UnexpectedArgument)
+	testingx.Capture(t, ran).False()
+}
+
+func TestArgumentsUnexpectedSuggestsASubcommand(t *testing.T) {
+	cmds := Build("app", map[string]interface{}{
+		"db": map[string]interface{}{
+			"":        new(commandWithoutArgumentFields),
+			"migrate": func([]string) error { return nil },
+		},
+	})
+
+	err := cmds.Execute([]string{"db", "migrat"})
+
+	testingx.Capture(t, err).ErrorCode(UnexpectedArgument)
+	testingx.Capture(t, errorsx.GetAnnotations(err)["suggestion"]).Equal("migrate")
+}
+
+func TestHelpUsageLineUnclaimedArguments(t *testing.T) {
+	output := capture(t, func(opts OptionsFn) {
+		testingx.Call(t, Build("app", map[string]interface{}{"run": new(commandTakingExtras)}, opts).Execute, []string{"run", "--help"}).NoError()
+	})
+
+	testingx.Capture(t, output).Contains("Usage:\n  app run <target> [files...]\n")
+}
+
+type optionalArguments struct {
+	Target string   `arg:"target" required:"target"`
+	Name   string   `arg:"name" default:"main" usage:"what to call it"`
+	Files  []string `arg:"files"`
+}
+
+func TestHelpUsageLineArguments(t *testing.T) {
+	type repeatedRequired struct {
+		Files []string `arg:"files" required:"files"`
+	}
+
+	tree := map[string]interface{}{
+		"optional": &Command{Config: new(optionalArguments), Command: func([]string) error { return nil }},
+		"repeated": &Command{Config: new(repeatedRequired), Command: func([]string) error { return nil }},
+	}
+
+	tests := map[string]struct {
+		args []string
+		want string
+	}{
+		"optional": {[]string{"optional", "--help"}, "  app optional <target> [name] [files...]"},
+		"repeated": {[]string{"repeated", "--help"}, "  app repeated <files>..."},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			output := capture(t, func(opts OptionsFn) {
+				testingx.Call(t, Build("app", tree, opts).Execute, tt.args).NoError()
+			})
+
+			lines := strings.Split(output, "\n")
+			usage := slices.Index(lines, "Usage:")
+			testingx.Capture(t, usage >= 0 && usage+1 < len(lines)).True()
+			testingx.Capture(t, lines[usage+1]).Equal(tt.want)
+		})
+	}
+}
+
+func TestHelpListsArguments(t *testing.T) {
+	tree := map[string]interface{}{
+		"optional": &Command{Config: new(optionalArguments), Command: func([]string) error { return nil }},
+	}
+
+	output := capture(t, func(opts OptionsFn) {
+		testingx.Call(t, Build("app", tree, opts).Execute, []string{"optional", "--help"}).NoError()
+	})
+
+	testingx.Capture(t, output).Contains("\nArguments:\n  target\n  name    what to call it (default: \"main\")\n  files\n")
+}
+
+func TestManPageArguments(t *testing.T) {
+	cmds := Build("app", map[string]interface{}{"copy": &copyCommand{}})
+
+	dir := t.TempDir()
+	testingx.Call(t, cmds.ManPageTree, dir).NoError()
+	page := testingx.CallAs[[]byte](t, os.ReadFile, filepath.Join(dir, "app-copy.1")).NoError().Capture()
+	testingx.Capture(t, string(page)).Contains(".SH ARGUMENTS\n.TP\n\\fIsrc\\fR\nfile to copy\n.TP\n\\fIdst\\fR\n.SH OPTIONS\n")
+}
+
+func TestBuildPanicsOnAmbiguousArguments(t *testing.T) {
+	type requiredAfterOptional struct {
+		First  string `arg:"first"`
+		Second string `arg:"second" required:"second"`
+	}
+
+	testingx.Panics(t, nil, Build, "app", map[string]interface{}{
+		"bad": &Command{Config: new(requiredAfterOptional), Command: func([]string) error { return nil }},
+	}).Equal(`required argument "second" follows optional argument "first"`)
+}
+
+type passThroughCommand struct {
+	Target string   `arg:"target" required:"target"`
+	Rest   []string `arg:"rest"`
+}
+
+func (c *passThroughCommand) Execute([]string) error { return nil }
+
+func TestArgumentsTrailingSliceTakesTheRest(t *testing.T) {
+	cmd := new(passThroughCommand)
+
+	testingx.Call(t, Build("app", map[string]interface{}{"run": cmd}).Execute, []string{"run", "web", "a", "b"}).NoError()
+	testingx.Capture(t, *cmd).Equal(passThroughCommand{Target: "web", Rest: []string{"a", "b"}})
+}
+
+func TestFormatErrorsUnexpectedArgument(t *testing.T) {
+	output := capture(t, func(opts OptionsFn) {
+		cmds := Build("app", map[string]interface{}{
+			"db": map[string]interface{}{
+				"":        new(commandWithoutArgumentFields),
+				"migrate": func([]string) error { return nil },
+			},
+		}, opts)
+		cmds.Err = cmds.Out
+
+		err := testingx.CallAs[error](t, cmds.Execute, []string{"db", "migrat"}).Capture()
+		testingx.Call(t, cmds.FormatErrors, err).NoError()
+	})
+
+	testingx.Capture(t, output).Equal("unexpected argument: migrat\ndid you mean: migrate?\n")
 }

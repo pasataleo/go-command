@@ -119,22 +119,50 @@ command.Build("app", map[string]interface{}{
 })
 ```
 
-Implement `WithArgs` to document a command's positional arguments. Help's usage line and the man page synopsis show them after the command's path, as `app copy <src> <dst>`:
+### Positional arguments
+
+A config field tagged `arg` takes a positional argument, through go-config's `args` source. Arguments take positions in the order the fields are declared, and flags can go between them:
 
 ```go
-func (c *copyCommand) Args() string { return "<src> <dst>" }
+type copyCommand struct {
+    Src   string `arg:"src" required:"src" usage:"file to copy"`
+    Dst   string `arg:"dst" required:"dst" usage:"where to copy it"`
+    Force bool   `flag:"force"`
+}
 ```
 
-A `Command` struct sets the same through its `Args` field.
+`app copy a.txt --force b.txt` sets `Src` and `Dst`. Arguments follow go-config's rules: an argument is optional unless it's `required`, `default` fills an optional one, a slice as the last argument takes the rest, and a word that won't convert to the field's type is an error.
+
+An argument no field takes is rejected with an `UnexpectedArgument` error, as an unknown flag is, and when the command has subcommands `FormatErrors` suggests the closest: `app db migrat` prints `did you mean: migrate?`. A command that takes arguments beyond its fields implements `WithUnclaimedArguments`, naming them for help, and gets them in `Execute`:
+
+```go
+type run struct {
+    Target string `arg:"target" required:"target"`
+}
+
+func (r *run) UnclaimedArguments() string { return "args" }
+
+func (r *run) Execute(args []string) error {
+    // app run web -v x: Target is "web", args is ["-v", "x"]
+}
+```
+
+A `Command` sets the same through its `UnclaimedArguments` field. A bare `func([]string) error` takes every argument, since it has no fields to take them, and is shown as `[args...]`.
+
+- Help's usage line and the man page synopsis show the arguments after the command's path, as `app copy <src> <dst>` or `app run <target> [args...]`: `<name>` is required, `[name]` optional, and `...` marks a slice or the arguments a command takes itself. An `Arguments:` section in help, and `ARGUMENTS` in the man page, list the fields' arguments with their `usage` and `default`.
+- A command's `Execute` gets only the arguments no field took, so a command without `WithUnclaimedArguments` always gets none.
+- `Build` panics on arguments that can't be parsed unambiguously: an optional argument before a required one, or a slice that isn't last.
+- `Command.Execute(args, config)`, which runs a command with a config the caller built, passes every argument through: the caller's config decides what its fields take.
 
 ## Config
 
 Config structs are populated automatically from multiple sources, in priority order:
 
-1. **Flags** (`flag` tag) — `--name value` or `--name=value`, after the subcommand's name; a bool flag takes a value only as `--name=value`
-2. **Environment variables** (`env` tag)
-3. **Dependency injection** (`inject` tag)
-4. **Defaults** (`default` tag)
+1. **Positional arguments** (`arg` tag) — see [Positional arguments](#positional-arguments)
+2. **Flags** (`flag` tag) — `--name value` or `--name=value`, after the subcommand's name; a bool flag takes a value only as `--name=value`
+3. **Environment variables** (`env` tag)
+4. **Dependency injection** (`inject` tag)
+5. **Defaults** (`default` tag)
 
 Additional tags:
 

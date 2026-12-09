@@ -5,7 +5,7 @@
 - `Injector` build option, so man pages generated without an `Execute` call know about registered modules.
 - `oneof` groups on required fields, through go-config's `oneof` source.
 - `WithUnclaimedFlags` lets a command receive flags its config does not claim, and `WithFlagDocs` documents them in help, completion and man pages.
-- `WithArgs`, or `Command.Args`, documents a command's positional arguments in its help usage line and man page synopsis.
+- Positional arguments: config fields tagged `arg` take them, help and man pages document them, and an argument nothing takes is an `UnexpectedArgument` error unless the command implements `WithUnclaimedArguments` to receive it.
 
 ## IMPROVEMENTS
 
@@ -35,11 +35,13 @@ Functionality that will be removed in a future release.
 
 - `Commands.Execute` takes only the arguments; the injector moves to the `Injector` build option.
 - Subcommand names come before flags: a flag before a subcommand's name isn't one of its flags.
+- A positional argument no config field takes is an error, except for a bare `func([]string) error`; a struct command or `Command` that read its arguments in `Execute` has to take them.
 
 ## UPGRADE NOTES
 
 - `cmds.Execute(args, nil)` becomes `cmds.Execute(args)`.
 - `cmds.Execute(args, injector)` becomes `command.Build(name, tree, command.Injector(injector))` and `cmds.Execute(args)`.
+- A command that reads its positional arguments declares them as `arg` fields, or implements `WithUnclaimedArguments` (a `Command` sets `UnclaimedArguments`) to keep receiving them in `Execute`.
 
 # v0.1.0
 
